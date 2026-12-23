@@ -1,0 +1,89 @@
+name: Offline Pages experiment
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/docs/
+          sparse-checkout-cone-mode: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare offline build
+        run: |
+          cat > "$RUNNER_TEMP/offline.py" <<'PY'
+          from pathlib import Path
+          import re, sys, shutil
+          base = '/world-of-claudecraft/'
+          raw = 'https://raw.githubusercontent.com/diexty-git/world-of-claudecraft/39fc13e39d1c7c80b600890769d1c9adb95be76e/public/'
+          def patch(file, changes):
+              p = Path(file)
+              s = p.read_text()
+              for old, new in changes:
+                  assert s.count(old) == 1, old
+                  s = s.replace(old, new)
+              p.write_text(s)
+          
+          if sys.argv[1] == 'prepare':
+              patch('src/main.ts', [
+                  ('isOfflineModeAvailable(import.meta.env.DEV)', 'isOfflineModeAvailable(true)'),
+                  ("applyServerMode('online');", "applyServerMode('offline');"),
+                  ('const serverOptions = Array.from(', "$('#server-opt-online')?.setAttribute('hidden', '');\n    const serverOptions = Array.from(")
+              ])
+              patch('src/render/assets/media.ts', [
+                  ("return url.replace", "if (url.startsWith('"+raw+"')) return url.slice("+str(len(raw))+");\n  if (url.startsWith('"+base+"')) return url.slice("+str(len(base))+");\n  return url.replace"),
+                  ('return MEDIA_ASSETS[logical] ?? '+chr(96)+'/\u0024{logical}'+chr(96)+';', 
+                   "return (logical.startsWith('models/') ? '"+raw+"' : '"+base+"') + logical;")
+              ])
+              sys.exit()
+          
+          dist = Path('dist')
+          for name in ['media', 'models']:
+              shutil.rmtree(dist / name)
+          roots = {p.name for p in Path('public').iterdir()} | {'assets'}
+          pattern = re.compile(r'''(["'(\x60])/(''' + '|'.join(map(re.escape, sorted(roots))) + r''')(?=/|["')\x60?#])''')
+          for path in dist.rglob('*'):
+              if path.suffix not in {'.js','.css','.html'} or not path.is_file():
+                  continue
+              s = path.read_text()
+              def rewrite(m):
+                  return m[1] + (raw if m[2] == 'models' else base) + m[2]
+              path.write_text(pattern.sub(rewrite, s))
+          size = sum(p.stat().st_size for p in dist.rglob('*') if p.is_file())
+          print('Pages bytes:', size)
+          assert size < 1_000_000_000
+          assert base+'assets/' in (dist/'index.html').read_text()
+          PY
+          python "$RUNNER_TEMP/offline.py" prepare
+      - run: pnpm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - run: python "$RUNNER_TEMP/offline.py" finish
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
