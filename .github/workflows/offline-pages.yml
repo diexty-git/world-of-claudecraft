@@ -56,14 +56,37 @@ jobs:
           for name in ['media', 'models']:
               shutil.rmtree(dist / name)
           roots = {p.name for p in Path('public').iterdir()} | {'assets'}
-          pattern = re.compile(r'''(["'(\x60])/(''' + '|'.join(map(re.escape, sorted(roots))) + r''')(?=/|["')\x60?#])''')
+          pattern = re.compile(r'''(["'(\x60])/(''' + '|'.join(map(re.escape, sorted(roots))) + r''')(?=/|["')\x60?#\s])''')
           for path in dist.rglob('*'):
-              if path.suffix not in {'.js','.css','.html'} or not path.is_file():
+              if path.suffix not in {'.css','.html'} or not path.is_file():
                   continue
               s = path.read_text()
               def rewrite(m):
                   return m[1] + (raw if m[2] == 'models' else base) + m[2]
-              path.write_text(pattern.sub(rewrite, s))
+              s = pattern.sub(rewrite, s)
+              if path.name == 'index.html':
+                  # Resolve runtime requests without mutating map IDs or serialized game data.
+                  js = """<script>
+                  (() => {
+                    const roots = new Set(ROOTS);
+                    function resolve(url) {
+                      if (typeof url !== 'string' || !url.startsWith('/')) return url;
+                      const root = url.slice(1).split(/[/?#]/, 1)[0];
+                      if (!roots.has(root)) return url;
+                      return (root === 'models' ? 'RAW' : 'BASE') + url.slice(1);
+                    }
+                    const nativeFetch = window.fetch;
+                    window.fetch = (input, init) => nativeFetch.call(window, resolve(input), init);
+                    for (const type of [HTMLImageElement, HTMLMediaElement, HTMLSourceElement]) {
+                      const d = Object.getOwnPropertyDescriptor(type.prototype, 'src');
+                      if (d?.set) Object.defineProperty(type.prototype, 'src', {
+                        ...d, set(value) { d.set.call(this, resolve(value)); }
+                      });
+                    }
+                  })();
+                  </script>""".replace('ROOTS', __import__('json').dumps(sorted(roots))).replace('RAW',raw).replace('BASE',base)
+                  s = s.replace('<head>', '<head>'+js, 1)
+              path.write_text(s)
           size = sum(p.stat().st_size for p in dist.rglob('*') if p.is_file())
           print('Pages bytes:', size)
           assert size < 1_000_000_000
