@@ -58,12 +58,21 @@ jobs:
           roots = {p.name for p in Path('public').iterdir()} | {'assets'}
           pattern = re.compile(r'''(["'(\x60])/(''' + '|'.join(map(re.escape, sorted(roots))) + r''')(?=/|["')\x60?#\s])''')
           for path in dist.rglob('*'):
+              if path.suffix == '.js' and path.is_file():
+                  # Only literal UI, audio and Basis URLs. Never rewrite map/model data.
+                  s = path.read_text()
+                  fixed = re.sub(r"""(["'\x60(])/(ui|audio|basis)/""", lambda m: m[1]+base+m[2]+'/', s)
+                  if fixed != s:
+                      path.write_text(fixed)
+                  continue
               if path.suffix not in {'.css','.html'} or not path.is_file():
                   continue
               s = path.read_text()
               def rewrite(m):
                   return m[1] + (raw if m[2] == 'models' else base) + m[2]
               s = pattern.sub(rewrite, s)
+              if path.suffix == '.html':
+                  s = s.replace(', /worldofclaudecraft-logo', ', '+base+'worldofclaudecraft-logo')
               if path.name == 'index.html':
                   # Resolve runtime requests without mutating map IDs or serialized game data.
                   js = """<script>
