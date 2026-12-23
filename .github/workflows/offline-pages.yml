@@ -96,6 +96,17 @@ jobs:
                   </script>""".replace('ROOTS', __import__('json').dumps(sorted(roots))).replace('RAW',raw).replace('BASE',base)
                   s = s.replace('<head>', '<head>'+js, 1)
               path.write_text(s)
+          # Scope Home Screen installations to this Pages project.
+          import json
+          manifest = dist / 'manifest.webmanifest'
+          app = json.loads(manifest.read_text())
+          app.update(id=base, start_url=base, scope=base)
+          for icon in app['icons']:
+              name = icon['src'].lstrip('/')
+              assert (dist / name).is_file(), name
+              icon['src'] = base + name
+          manifest.write_text(json.dumps(app, indent=2))
+          patch(dist / 'index.html', [(base+'manifest.webmanifest"', base+'manifest.webmanifest?v=2"')])
           size = sum(p.stat().st_size for p in dist.rglob('*') if p.is_file())
           print('Pages bytes:', size)
           assert size < 1_000_000_000
