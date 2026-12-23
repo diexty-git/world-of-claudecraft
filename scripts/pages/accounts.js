@@ -42,10 +42,43 @@
     catch(e){status.textContent=e.message==='login_required'?'Сессия истекла. Выйдите и войдите снова.':e.message.startsWith('!')?e.message.slice(1):'Нет связи с сервисом. Попробуйте ещё раз.'}
     finally{busy=false;dialog.querySelectorAll('button').forEach(b=>b.disabled=false)}
   }
-  async function stats(){
-    const {data,error}=await db.rpc('woc_stats');
-    el('#wc-stats').textContent=error?'Статистика недоступна': 'Аккаунты '+data.accounts+'  ·  Персонажи '+data.characters+'  ·  Онлайн '+data.online;
+  // Pages runs one local simulation. Report cloud availability independently.
+  const selector=document.getElementById('server-select');
+  const panel=document.createElement('div');
+  panel.className='server-select-trigger';
+  panel.setAttribute('role','status');
+  panel.style.cssText='display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;cursor:default;text-align:left;min-height:74px;padding:12px 16px;background:#102936;border:1px solid #977b48;border-radius:6px;color:#fff';
+  panel.innerHTML='<i style="flex:none;width:10px;height:10px;border-radius:50%;background:#c9a968"></i><div><strong style="font:600 16px system-ui">Одиночный мир</strong><div style="font:14px/1.35 system-ui;color:#cee1e9">Проверяем связь…</div></div>';
+  if(selector){
+    selector.style.setProperty('display','none','important');
+    selector.before(panel);
   }
+  let epoch=0;
+  async function stats(){
+    const seq=++epoch;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),15000);
+    try {
+      const {data,error}=await db.rpc('woc_stats').abortSignal(controller.signal);
+      if(seq!==epoch)return;
+      if(error||!data)throw Error();
+      const session=(await db.auth.getSession()).data.session;
+      if(seq!==epoch)return;
+      panel.querySelector('i').style.background='#60dc9d';
+      panel.querySelector('div div').textContent=(session?'Облако доступно':'Облако после входа')+' · Онлайн '+data.online;
+      el('#wc-stats').textContent='Аккаунты '+data.accounts+'  ·  Персонажи '+data.characters+'  ·  Онлайн '+data.online;
+    } catch {
+      if(seq!==epoch)return;
+      panel.querySelector('i').style.background='#e2ac59';
+      panel.querySelector('div div').textContent='Нет связи с облаком';
+      el('#wc-stats').textContent='Статистика недоступна';
+    } finally {clearTimeout(timeout)}
+  }
+  void stats();
+  setInterval(()=>{if(!document.hidden&&(dialog.open||panel.getClientRects().length))void stats()},60000);
+  window.addEventListener('online',()=>void stats());
+  window.addEventListener('offline',()=>void stats());
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&panel.getClientRects().length)void stats()});
   function select(c){
     dialog.close();guest=!c && !el('form').hidden;
     if(!choose){pending={c};document.getElementById('btn-play').click();return}
