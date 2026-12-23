@@ -65,12 +65,12 @@
       const session=(await db.auth.getSession()).data.session;
       if(seq!==epoch)return;
       panel.querySelector('i').style.background='#60dc9d';
-      panel.querySelector('div div').textContent=(session?'Облако доступно':'Облако после входа')+' · Онлайн '+data.online;
+      panel.querySelector(':scope > div > div').textContent=(session?'Облако доступно':'Облако после входа')+' · Онлайн '+data.online;
       el('#wc-stats').textContent='Аккаунты '+data.accounts+'  ·  Персонажи '+data.characters+'  ·  Онлайн '+data.online;
     } catch {
       if(seq!==epoch)return;
       panel.querySelector('i').style.background='#e2ac59';
-      panel.querySelector('div div').textContent='Нет связи с облаком';
+      panel.querySelector(':scope > div > div').textContent='Нет связи с облаком';
       el('#wc-stats').textContent='Статистика недоступна';
     } finally {clearTimeout(timeout)}
   }
