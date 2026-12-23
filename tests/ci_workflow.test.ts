@@ -2250,6 +2250,7 @@ describe('CI workflow parity', () => {
       '.github/workflows/audit.yml',
       '.github/workflows/ci-stall-rerun.yml',
       '.github/workflows/desktop-publish.yml',
+      '.github/workflows/offline-pages.yml',
       '.github/workflows/ota-publish.yml',
     ];
     expect(listed).toEqual(
