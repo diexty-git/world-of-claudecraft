@@ -50,6 +50,9 @@ jobs:
               sys.exit()
           
           dist = Path('dist')
+          # Vite's runtime preloader joins relative chunk names with the root.
+          helper, = (dist / 'assets').glob('preload-helper-*.js')
+          patch(helper, [('return`/`+', 'return`'+base+'`+')])
           for name in ['media', 'models']:
               shutil.rmtree(dist / name)
           roots = {p.name for p in Path('public').iterdir()} | {'assets'}
